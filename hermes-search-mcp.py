@@ -144,27 +144,30 @@ def startpage_search(query, max_results=8):
 
 
 def duckduckgo_search(query, max_results=8):
-    """DuckDuckGo search — best-effort via Sparkle proxy or DoH. May hit CAPTCHA."""
-    import subprocess
+    """DuckDuckGo search — best-effort via HTTP_PROXY or DoH. May hit CAPTCHA."""
+    import os, subprocess
     results = []
     q = urllib.parse.quote(query)
     html = ""
     used_proxy = False
 
-    # Strategy 1: Sparkle HTTP proxy (127.0.0.1:7890)
-    try:
-        cmd = [
-            "curl", "-skL", "--connect-timeout", "8", "--max-time", "12",
-            "-x", "http://127.0.0.1:7890",
-            "-H", "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-            f"https://html.duckduckgo.com/html/?q={q}",
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-        if proc.stdout and len(proc.stdout) > 100:
-            html = proc.stdout
-            used_proxy = True
-    except Exception:
-        pass
+    proxy = os.environ.get("http_proxy") or os.environ.get("HTTP_PROXY")
+
+    # Strategy 1: HTTP proxy (from http_proxy env var)
+    if proxy:
+        try:
+            cmd = [
+                "curl", "-skL", "--connect-timeout", "8", "--max-time", "12",
+                "-x", proxy,
+                "-H", "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                f"https://html.duckduckgo.com/html/?q={q}",
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            if proc.stdout and len(proc.stdout) > 100:
+                html = proc.stdout
+                used_proxy = True
+        except Exception:
+            pass
 
     # Strategy 2: DoH direct (bypass DNS poisoning)
     if not html:
@@ -185,13 +188,13 @@ def duckduckgo_search(query, max_results=8):
     if "anomaly" in html or "g-recaptcha" in html:
         return {
             "error": "DDG returned CAPTCHA (datacenter IP flagged). "
-            f"Tried: {'Sparkle proxy' if used_proxy else 'DoH direct'}. "
+            f"Tried: {'HTTP proxy' if used_proxy else 'DoH direct'}. "
             "Use startpage_search instead — same quality, always works."
         }
 
     if not html:
         return {
-            "error": "DDG unreachable — both Sparkle proxy and DoH direct failed. "
+            "error": "DDG unreachable — both HTTP proxy and DoH direct failed. "
             "Use startpage_search or bing_search instead."
         }
 
@@ -308,7 +311,7 @@ TOOLS = [
     },
     {
         "name": "duckduckgo_search",
-        "description": "DuckDuckGo搜索 — best-effort，走Sparkle代理或DoH直连。可能被CAPTCHA拦截，失败时自动提示用startpage_search。",
+        "description": "DuckDuckGo搜索 — best-effort，自动检测http_proxy环境变量走代理，否则DoH直连。可能被CAPTCHA拦截，失败时自动提示用startpage_search。",
         "inputSchema": {
             "type": "object",
             "properties": {
